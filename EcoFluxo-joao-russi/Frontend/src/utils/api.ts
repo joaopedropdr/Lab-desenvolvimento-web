@@ -29,6 +29,7 @@ export const lixeiraApi = {
     ecoponto_id: number;
   }) => api.post("/createLixeiras", dados),
   getAll: () => api.get("/getLixeiras"),
+  getCritical: () => api.get("/getLixeirasCriticas"),
 };
 
 export default api;

@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import type { ApexOptions } from "apexcharts";
 import { ecopontoApi, lixeiraApi } from "../utils/api";
+
+const Chart = lazy(() => import("react-apexcharts"));
 
 type TipoLixeira = "PLASTICO" | "PAPEL" | "VIDRO" | "METAL" | "ORGANICO";
 
@@ -11,6 +14,7 @@ interface Lixeira {
   nivel_cheio: number;
   ecoponto_id: number;
   ecoponto?: { id: number; nome: string };
+  taxa_ocupacao: number;
 }
 
 interface EcopontoOpcao {
@@ -27,6 +31,8 @@ const tipos: TipoLixeira[] = ["PLASTICO", "PAPEL", "VIDRO", "METAL", "ORGANICO"]
 
 export default function Lixeiras({ user }: LixeirasProps) {
   const [lixeiras, setLixeiras] = useState<Lixeira[]>([]);
+  const [criticas, setCriticas] = useState<Lixeira[]>([]);
+  const [lixeiraSelecionada, setLixeiraSelecionada] = useState<Lixeira | null>(null);
   const [ecopontos, setEcopontos] = useState<EcopontoOpcao[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [formAberto, setFormAberto] = useState(false);
@@ -44,24 +50,62 @@ export default function Lixeiras({ user }: LixeirasProps) {
 
   const carregarDados = useCallback(async () => {
     setCarregando(true);
-    try {
-      const [lixeirasResponse, ecopontosResponse] = await Promise.all([
-        lixeiraApi.getAll(),
-        ecopontoApi.getAll(),
-      ]);
-      setLixeiras(lixeirasResponse.data);
-      setEcopontos(ecopontosResponse.data.map((item: EcopontoOpcao) => ({ id: item.id, nome: item.nome })));
-      setErro("");
-    } catch (error: any) {
-      setErro(error.response?.data?.message || "Não foi possível carregar as lixeiras.");
-    } finally {
-      setCarregando(false);
+    const resultados = await Promise.allSettled([
+      lixeiraApi.getAll(),
+      ecopontoApi.getAll(),
+      ...(gestor ? [lixeiraApi.getCritical()] : []),
+    ]);
+    const [lixeirasResultado, ecopontosResultado, criticasResultado] = resultados;
+
+    const erros: string[] = [];
+    if (lixeirasResultado.status === "fulfilled") {
+      setLixeiras(lixeirasResultado.value.data.map((item: Lixeira) => ({
+        ...item,
+        taxa_ocupacao: item.taxa_ocupacao ?? (item.nivel_cheio / item.volume_max) * 100,
+      })));
+    } else {
+      const error = lixeirasResultado.reason as any;
+      erros.push(error.response?.data?.message || "Não foi possível carregar as lixeiras.");
     }
-  }, []);
+
+    if (ecopontosResultado.status === "fulfilled") {
+      setEcopontos(ecopontosResultado.value.data.map((item: EcopontoOpcao) => ({ id: item.id, nome: item.nome })));
+    } else {
+      const error = ecopontosResultado.reason as any;
+      erros.push(error.response?.data?.message || "Não foi possível carregar os ecopontos.");
+    }
+
+    if (gestor && criticasResultado) {
+      if (criticasResultado.status === "fulfilled") setCriticas(criticasResultado.value.data.map((item: Lixeira) => ({
+        ...item,
+        taxa_ocupacao: item.taxa_ocupacao ?? (item.nivel_cheio / item.volume_max) * 100,
+      })));
+      else {
+        const error = criticasResultado.reason as any;
+        erros.push(error.response?.data?.message || "Não foi possível carregar as lixeiras críticas.");
+      }
+    }
+
+    setErro(erros.join(" "));
+    setCarregando(false);
+  }, [gestor]);
 
   useEffect(() => {
     void carregarDados();
   }, [carregarDados]);
+
+  const opcoesGrafico: ApexOptions = {
+    chart: { type: "bar", toolbar: { show: false }, events: {
+      dataPointSelection: (_event, _chart, config) => setLixeiraSelecionada(config ? criticas[config.dataPointIndex] ?? null : null),
+    } },
+    plotOptions: { bar: { horizontal: false, columnWidth: "48%", borderRadius: 6 } },
+    dataLabels: { enabled: true, formatter: value => `${Number(value ?? 0).toFixed(1)}%` },
+    xaxis: { categories: criticas.map(lixeira => `#${lixeira.id} ${lixeira.tipo} · ${lixeira.ecoponto?.nome ?? `Ecoponto #${lixeira.ecoponto_id}`}`), labels: { rotate: -25 } },
+    yaxis: { min: 0, max: 100, title: { text: "Ocupação (%)" }, labels: { formatter: value => `${value}%` } },
+    colors: ["#e11d48"],
+    tooltip: { y: { formatter: value => `${Number(value ?? 0).toFixed(2)}% ocupado` } },
+    legend: { show: false },
+  };
 
   const cadastrarLixeira = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -143,10 +187,24 @@ export default function Lixeiras({ user }: LixeirasProps) {
               <p className="mt-4 text-sm text-emerald-800">Sensor: <span className="font-semibold">{lixeira.uuid_sensor}</span></p>
               <p className="mt-2 text-sm text-emerald-800">Volume máximo: <span className="font-semibold">{lixeira.volume_max}</span></p>
               <p className="mt-1 text-sm text-emerald-800">Nível cheio: <span className="font-semibold">{lixeira.nivel_cheio}</span></p>
+              <p className="mt-2 text-sm text-emerald-800">Ocupação: <span className={`font-bold ${lixeira.taxa_ocupacao > 90 ? "text-rose-700" : "text-emerald-700"}`}>{lixeira.taxa_ocupacao.toFixed(2)}%</span></p>
               <p className="mt-4 border-t border-emerald-50 pt-3 text-sm font-semibold text-emerald-700">{lixeira.ecoponto?.nome || `Ecoponto #${lixeira.ecoponto_id}`}</p>
             </article>
           ))}
         </div>
+      )}
+
+      {gestor && !carregando && (
+        <section className="mt-10 rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm">
+          <h2 className="text-2xl font-black text-emerald-950">5 lixeiras com capacidade crítica</h2>
+          <p className="mt-1 text-sm text-emerald-700">Lixeiras acima de 90% de ocupação. Selecione uma coluna para ver os dados.</p>
+          {criticas.length === 0 ? <p className="py-8 text-center text-emerald-800">Nenhuma lixeira acima de 90%.</p> : (
+            <Suspense fallback={<p className="py-8 text-center text-emerald-700">Carregando gráfico…</p>}>
+              <Chart options={opcoesGrafico} series={[{ name: "Ocupação", data: criticas.map(lixeira => lixeira.taxa_ocupacao) }]} type="bar" height={360} />
+            </Suspense>
+          )}
+          {lixeiraSelecionada && <div className="mt-3 rounded-2xl bg-rose-50 p-4 text-sm text-rose-900"><strong>{lixeiraSelecionada.tipo}</strong> no ecoponto <strong>{lixeiraSelecionada.ecoponto?.nome}</strong>: {lixeiraSelecionada.taxa_ocupacao.toFixed(2)}% ocupado (sensor {lixeiraSelecionada.uuid_sensor}).</div>}
+        </section>
       )}
     </section>
   );

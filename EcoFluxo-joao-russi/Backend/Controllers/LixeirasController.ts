@@ -6,10 +6,17 @@ const TIPOS_VALIDOS = ["PLASTICO", "PAPEL", "VIDRO", "METAL", "ORGANICO"] as con
 type TipoLixeira = (typeof TIPOS_VALIDOS)[number];
 
 export default class LixeiraController {
+    static calcularTaxaOcupacao(lixeiras: Array<{ volume_max: number; nivel_cheio: number }>) {
+        return lixeiras.map((lixeira) => ({
+            ...lixeira,
+            taxa_ocupacao: (lixeira.nivel_cheio / lixeira.volume_max) * 100,
+        }));
+    }
+
     static async Create(req: Request, res: Response) {
         try {
             const { uuid_sensor, tipo, volume_max, nivel_cheio, ecoponto_id } = req.body;
-            if (!uuid_sensor || !tipo || !volume_max || !nivel_cheio || !ecoponto_id) {
+            if (!uuid_sensor || !tipo || volume_max === undefined || nivel_cheio === undefined || ecoponto_id === undefined) {
                 return res.status(400).json({
                     message:
                         "Os campos uuid_sensor, tipo, volume_max, nivel_cheio e ecoponto_id são obrigatórios.",
@@ -34,9 +41,9 @@ export default class LixeiraController {
                 });
             }
 
-            if (!Number.isInteger(nivelCheio) || nivelCheio <= 0 || nivelCheio > volumeMax) {
+            if (!Number.isInteger(nivelCheio) || nivelCheio < 0 || nivelCheio > volumeMax) {
                 return res.status(400).json({
-                    message: "nivel_cheio deve ser um inteiro maior que zero e não maior que volume_max.",
+                    message: "nivel_cheio deve ser um inteiro entre zero e volume_max.",
                 });
             }
 
@@ -59,13 +66,14 @@ export default class LixeiraController {
                     tipo,
                     volume_max: volumeMax,
                     nivel_cheio: nivelCheio,
+                    taxa_ocupacao: (nivelCheio / volumeMax) * 100,
                     ecoponto_id: ecopontoId,
                 },
             });
 
             return res.status(201).json({
                 message: "Lixeira cadastrada com sucesso.",
-                lixeira: novaLixeira,
+                lixeira: { ...novaLixeira, taxa_ocupacao: (nivelCheio / volumeMax) * 100 },
             });
         } catch (error) {
             console.error("Erro ao criar lixeira:", error);
@@ -79,19 +87,32 @@ export default class LixeiraController {
         try {
             const lixeiras = await prisma.lixeira.findMany({
                 orderBy: { criadoEm: "desc" },
-                include: {
-                    ecoponto: {
-                        select: { id: true, nome: true },
-                    },
-                },
+                include: { ecoponto: { select: { id: true, nome: true } } },
             });
 
-            return res.status(200).json(lixeiras);
+            return res.status(200).json(LixeiraController.calcularTaxaOcupacao(lixeiras));
         } catch (error) {
             console.error("Erro ao buscar lixeiras:", error);
             return res.status(500).json({
                 message: "Erro interno do servidor ao buscar as lixeiras.",
             });
+        }
+    }
+
+    static async GetLixeirasCriticas(_req: Request, res: Response) {
+        try {
+            const lixeiras = await prisma.lixeira.findMany({
+                include: { ecoponto: { select: { id: true, nome: true } } },
+            });
+            const criticas = LixeiraController.calcularTaxaOcupacao(lixeiras)
+                .filter((lixeira) => lixeira.taxa_ocupacao > 90)
+                .sort((a, b) => b.taxa_ocupacao - a.taxa_ocupacao)
+                .slice(0, 5);
+
+            return res.status(200).json(criticas);
+        } catch (error) {
+            console.error("Erro ao buscar lixeiras críticas:", error);
+            return res.status(500).json({ message: "Erro interno do servidor ao buscar lixeiras críticas." });
         }
     }
 }

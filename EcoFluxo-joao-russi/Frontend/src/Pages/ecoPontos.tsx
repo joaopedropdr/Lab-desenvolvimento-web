@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import { ecopontoApi } from "../utils/api";
 
 interface Ecoponto {
@@ -21,6 +24,21 @@ interface EcoPontosProps {
 }
 
 const inputClassName = "w-full rounded-xl border border-emerald-100 bg-white px-4 py-3 text-emerald-950 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
+
+function AjustarMapa({ ecopontos }: { ecopontos: Ecoponto[] }) {
+  const map = useMap();
+  useEffect(() => {
+    const coordenadas = ecopontos
+      .map(({ latitude, longitude }) => [Number(latitude), Number(longitude)] as [number, number])
+      .filter(([latitude, longitude]) => Number.isFinite(latitude)
+        && Number.isFinite(longitude)
+        && latitude >= -90 && latitude <= 90
+        && longitude >= -180 && longitude <= 180);
+    if (coordenadas.length === 1) map.setView(coordenadas[0], 13);
+    else if (coordenadas.length > 1) map.fitBounds(coordenadas, { padding: [36, 36], maxZoom: 14 });
+  }, [ecopontos, map]);
+  return null;
+}
 
 export default function EcoPontos({ user }: EcoPontosProps) {
   const [ecopontos, setEcopontos] = useState<Ecoponto[]>([]);
@@ -124,6 +142,21 @@ export default function EcoPontos({ user }: EcoPontosProps) {
         <p className="py-12 text-center font-semibold text-emerald-700">Carregando ecopontos…</p>
       ) : ecopontos.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-emerald-200 bg-white px-6 py-12 text-center text-emerald-800">Nenhum ecoponto cadastrado ainda.</div>
+      ) : !gestor ? (
+        <div className="overflow-hidden rounded-3xl border border-emerald-100 bg-white p-3 shadow-sm">
+          <MapContainer center={[-14.235, -51.9253]} zoom={4} scrollWheelZoom className="h-[560px] w-full rounded-2xl">
+            <AjustarMapa ecopontos={ecopontos} />
+            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            {ecopontos.map(ecoponto => {
+              const latitude = Number(ecoponto.latitude);
+              const longitude = Number(ecoponto.longitude);
+              if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
+                || latitude < -90 || latitude > 90
+                || longitude < -180 || longitude > 180) return null;
+              return <Marker key={ecoponto.id} position={[latitude, longitude]}><Popup><strong>{ecoponto.nome}</strong><br />{[ecoponto.logradouro, ecoponto.numero, ecoponto.bairro].filter(Boolean).join(", ")}<br /><Link className="font-semibold text-emerald-700 underline" to={`/ecopontos/${ecoponto.id}`}>Ver lixeiras e ocupação</Link></Popup></Marker>;
+            })}
+          </MapContainer>
+        </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {ecopontos.map(ecoponto => (

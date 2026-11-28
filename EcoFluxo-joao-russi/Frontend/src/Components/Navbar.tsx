@@ -22,19 +22,12 @@ export default function Navbar({ user, onLogout }: any) {
             <div className="flex items-center gap-6">
               
 
-              {/* Link exclusivo para GESTOR */}
-              {user.perfil?.toUpperCase() === 'GESTOR' && (
-                <Link to="/ecopontos" className="text-emerald-800 font-semibold hover:text-emerald-600 transition">
-                  Ecopontos
-                </Link>
-              )}
-
-              {/* Link exclusivo para MORADOR */}
-              {user.perfil?.toUpperCase() === 'MORADOR' && (
-                <Link to="/mapa" className="text-emerald-800 font-semibold hover:text-emerald-600 transition">
-                  Mapa
-                </Link>
-              )}
+              <Link to="/ecopontos" className="text-emerald-800 font-semibold hover:text-emerald-600 transition">
+                {user.perfil?.toUpperCase() === 'MORADOR' ? 'Mapa de ecopontos' : 'Ecopontos'}
+              </Link>
+              <Link to="/lixeiras" className="text-emerald-800 font-semibold hover:text-emerald-600 transition">
+                Lixeiras
+              </Link>
 
               {/* Saudação e Logout */}
               <div className="flex items-center gap-4 pl-4 border-l border-emerald-100 text-emerald-900 font-semibold">

@@ -4,8 +4,9 @@ import LixeirasController from '../Controllers/LixeirasController.js';
 
 const routerLixeira = Router();
 // Rota com autenticação
-routerLixeira.post("/createLixeiras", autenticacaoToken, autorizacaoPerfil, LixeirasController.Create);
-routerLixeira.get("/getLixeiras", autenticacaoToken, autorizacaoPerfil, LixeirasController.GetLixeiras);
+routerLixeira.post("/createLixeiras", autenticacaoToken, autorizacaoPerfil("GESTOR"), LixeirasController.Create);
+routerLixeira.get("/getLixeirasCriticas", autenticacaoToken, autorizacaoPerfil("GESTOR"), LixeirasController.GetLixeirasCriticas);
+routerLixeira.get("/getLixeiras", autenticacaoToken, LixeirasController.GetLixeiras);
 
 
 export default routerLixeira;

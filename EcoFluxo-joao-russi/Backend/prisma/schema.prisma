@@ -41,6 +41,7 @@ model Lixeira{
   tipo  Tipo
   volume_max Int
   nivel_cheio Int
+  taxa_ocupacao Float @default(0)
   ecoponto_id Int
   criadoEm  DateTime     @default(now())
   notificacoes  Notificacoes[]
